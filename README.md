@@ -132,9 +132,13 @@ Using our live Web Labeling UI (`http://<robot-ip>:8765`), we collected **339 re
 - **File:** [`training/vision_rlt/train_rlt_daksha.py`](training/vision_rlt/train_rlt_daksha.py).
 - Stacks directly inside System 1 on top of 70k SmolVLA (`~0 ms` latency overhead) and feeds visually-refined chunks into System 2 (`M_sim_v2_rho20`).
 
-### Method C — PEACH Option 2 (8-Frame Conveyor Motion Pathway)
+### Method C — PEACH Option 1 & Option 2 (8-Frame Conveyor Motion Pathway) — ❌ *Failed / Hesitant on Real Robot*
 - **Files:** [`training/peach/train_peach_vla.py`](training/peach/train_peach_vla.py), [`training/peach/train_peach_lite.py`](training/peach/train_peach_lite.py), [`dkvla/peach_motion.py`](dkvla/peach_motion.py).
-- Added a 16-keypoint Spatial-Softmax CNN + 2-layer Motion LSTM over an 8-frame `15 Hz` `cam_global` history window, injected into the trainable SmolVLA Action Expert. Safe on real hardware (`2.15°` NEW MAE), but more hesitant (`37%` active vs `51%` pure 70k VLA) without a parcel-only tracker.
+- **Architecture:** Added a 16-keypoint Spatial-Softmax CNN + 2-layer Motion LSTM over an 8-frame `15 Hz` `cam_global` history window, injected into the trainable 100M SmolVLA Action Expert (`peach_vla_delta.pt`, `199 MB`).
+- **Why It Failed on the Real Robot (`Runs 06 & 07`):**
+  - Even though offline MAE looked close to base 70k SmolVLA (`2.146°` NEW, `1.476°` OLD), on the real robot PEACH Option 2 became **noticeably more hesitant** — only **`37%` active motion** vs **`51%`** for pure 70k SmolVLA (`Run 06`), achieving **`0` full end-to-end bin cycles**.
+  - **Root cause:** Without a dedicated parcel-only object tracker, the unsupervised 16-keypoint CNN on `cam_global` latched onto robot-arm/background motion rather than pure conveyor parcel velocity, injecting noisy motion embeddings that caused hesitation.
+  - **Verdict:** Dropped from the production stack in favor of **pure 70k SmolVLA + Vision RLT (TD3+BC) + `M_sim_v2_rho20` PPO**.
 
 ---
 
@@ -146,7 +150,9 @@ Using our live Web Labeling UI (`http://<robot-ip>:8765`), we collected **339 re
 
 | Run | Stack | Mean Speed (`rho`) | Peak `p90 / max` | Jerk (`deg`) | Track Err | Key Real-Robot Outcome |
 |---|---|---:|---:|---:|---:|---|
-| `04` (Dec 9) | 70k VLA Alone | `0.89×` | `1.00× / 1.00×` | `0.025°` | `0.67°` | Heavy gripper chatter (`42/min`), slow |
+| `04` (Dec 9) | 70k VLA Alone | `0.89×` | `1.00× / 1.00×` | `0.025°` | `0.67°` | Heavy gripper chatter (`42/min`), slow (`51%` active) |
+| `06–07` (Dec 9) | **PEACH Option 2** (± `M_sim_j15`) | `0.90–0.96×` | `1.00–1.20×` | `0.024°` | `0.68°` | **❌ Failed / Dropped:** Hesitant (`37%` active vs `51%` VLA), `0` bin cycles |
+| `08` (Dec 9) | 70k + **`CL_merged_v2`** (MuJoCo PPO) | `0.95×` | `1.18× / 1.35×` | `0.032°` | `0.74°` | `5/9` right handovers, conservative (sim-to-real gap) |
 | `12` (Dec 10, 60m) | 70k + `M_sim_j15` (`rho 1.6`) | `1.05×` | `1.17× / 1.42×` | `0.030°` | `0.70°` | `12.8%` full_success (`19/148`), `37.8%` slip, `9.5%` bin fail |
 | `13b` (Dec 10) | 70k + **`M_sim_v2_rho20`** | **`1.48×`** | **`1.99× / 2.00×`** | **`0.049°`** | **`0.75°`** | **`+40.1%` faster**, `66.7%` ticks `>1.3×`, `-28%` L-chatter, `96 ms` |
 | `14` (Dec 11, 60m) | 70k + `RLT_v1` + `M_sim_v2` | `1.13×` | `1.52× / 2.00×` | `0.071°` | `1.08°` | **`16.2%` full_success (`+27%`)**, `-86%` bin fail (`1.3%`), `-59%` R-handover fail (`3.9%`), fastest `14.3 s` |
